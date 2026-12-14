@@ -1,0 +1,226 @@
+---
+title: "Roosevelt Elk GBIF Data Cleaning"
+author: "Your Name"
+format:
+  html:
+  code-line-numbers: true
+    toc: true
+    code-fold: true
+execute:
+  echo: true
+  warning: true
+  message: falsel
+editor_options: 
+  chunk_output_type: console
+---
+
+# Overview
+
+This document describes the data-cleaning procedures applied to the raw Roosevelt elk occurrence dataset obtained from GBIF. The objective of this stage is to standardize variable names, data types, missing-value representation, text fields, and date fields while preserving the original observations. Decisions concerning ecological validity, spatial validity, taxonomic validity, and research-specific filtering are reserved for subsequent validation and analysis stages.
+
+```{r}
+#| label: Loading the packages
+
+library(tidyverse)
+library(janitor)
+library(lubridate)
+
+```
+
+```{r}
+#| label: importing the dataset
+
+roosevelt_elk_raw <- read_tsv("rooseveltelk_gbif.csv")
+
+```
+
+```{r}
+#| label : Quick glimpse
+
+dim(roosevelt_elk_raw)
+
+names(roosevelt_elk_raw)
+```
+
+#Cleaning
+
+```{r}
+#| label : main copy
+
+roosevelt_elk_clean <- roosevelt_elk_raw
+```
+
+```{r}
+#| label: cleaning names
+
+roosevelt_elk_clean <- roosevelt_elk_clean %>% 
+  clean_names() # do not directly view it, it will show null
+
+View(roosevelt_elk_clean)
+
+names(roosevelt_elk_clean)
+
+
+```
+
+## Standardizing variable names
+
+Variable names were standardized to `snake_case` using `janitor::clean_names()`. No observations were removed or modified during this step.
+
+```{r}
+#| label: names - before and after
+
+name_change <- tibble(
+  orginal_name =names(roosevelt_elk_raw),
+  cleaned_name = names(roosevelt_elk_clean)
+)
+
+name_change
+```
+
+```{r}
+#| label: Empty strings
+
+roosevelt_elk_clean %>% 
+  summarise(
+    across(
+      where(is.character),
+      ~sum(.x == "", na.rm = TRUE)
+    )
+  ) %>% 
+  print(width = Inf) #this selects if there is any empty obs
+
+
+#and now this fills the empty with NA
+roosevelt_elk_clean <- roosevelt_elk_clean %>%
+  mutate(
+    across(
+      where(is.character),
+      ~na_if(.x, "")
+    )
+  )
+
+#the change is representative, for highlighting the empty ones, this in not a scientific filtering decision
+```
+
+```{r}
+#|label: cleaning the white space
+
+roosevelt_elk_clean <- roosevelt_elk_clean %>% 
+  mutate(
+    across(
+      where(is.character),
+            ~str_squish(.x)
+    )
+  )
+
+# this turns " Name " into "Name"
+```
+
+```{r}
+#| label: Fix Date representation
+# right now the date is a character; str(data$event_date) or class(data$event_date)
+
+roosevelt_elk_clean %>% 
+  select(event_date) %>% 
+  head(20)
+
+#now converting the date: DISCLAMAIR; DO NOT USE THIS CHUNK
+# roosevelt_elk_clean <- roosevelt_elk_clean %>% 
+  mutate(
+    event_date = ymd(event_date)
+  )   #this threw an warning so, let us examine it
+
+
+roosevelt_elk_raw %>%
+  select(eventDate) %>%
+  distinct() %>%
+  head(30) %>% 
+  print(width = Inf)
+
+roosevelt_elk_clean %>% 
+  count(event_date, sort = TRUE)
+
+roosevelt_elk_raw %>%
+  select(eventDate) %>%
+  distinct() %>%
+  slice_head(n = 30) %>%
+  print(n = 30)
+```
+
+```{r}
+#| label: fixing the data inconsistencies
+
+roosevelt_elk_clean <- roosevelt_elk_clean %>%
+  mutate(
+    event_date = roosevelt_elk_raw$eventDate
+  )
+
+roosevelt_elk_clean <- roosevelt_elk_clean %>%
+  mutate(
+    event_date = ymd(substr(event_date, 1, 10))
+  )
+
+roosevelt_elk_clean %>%
+  summarise(
+    missing_dates = sum(is.na(event_date)),
+    valid_dates = sum(!is.na(event_date))
+  )
+
+roosevelt_elk_clean %>%
+  summarise(
+    earliest_date = min(event_date, na.rm = TRUE),
+    latest_date = max(event_date, na.rm = TRUE),
+    missing_dates = sum(is.na(event_date))
+  )
+```
+
+# checking the numeric fields
+
+```{r}
+#| label: veryfing the numeric fields
+
+roosevelt_elk_clean %>% 
+  summarise(
+    longitude_class = class(decimal_longitude)[1],
+    latitude_class = class(decimal_latitude)[1],
+    elevation_class = class(elevation)[1],
+    year_class = class(year)[1],
+    month_class = class(month)[1]
+  ) %>% 
+  print(width = Inf)
+
+```
+
+```{r}
+#| label: cleaning summary
+
+cleaning_summary <- tibble(
+  stage = c("Raw", "Cleaned"),
+  records = c(
+    nrow(roosevelt_elk_raw),
+    nrow(roosevelt_elk_clean)
+  ),
+  variables = c(
+    ncol(roosevelt_elk_raw),
+    ncol(roosevelt_elk_clean)
+  )
+)
+
+cleaning_summary
+
+#step 15: runs without an error, good.
+stopifnot(
+  nrow(roosevelt_elk_raw) == nrow(roosevelt_elk_clean)
+)
+
+```
+
+```{r}
+#| label: Saving the clean dataset
+
+saveRDS(
+  roosevelt_elk_clean, "roosevelt_elk_clean.rds"
+)
+
+```

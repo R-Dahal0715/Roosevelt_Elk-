@@ -1,0 +1,809 @@
+---
+title: "Roosevelt Elk Spatial Analysis"
+author: "Ranjan"
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  echo: true
+  warning: true
+  message: false
+editor_options: 
+  chunk_output_type: console
+---
+
+## Overview
+
+This document develops the spatial analysis workflow for Roosevelt elk occurrence records obtained from GBIF. The analysis focuses on preparing georeferenced occurrence records for spatial analysis and examining their distribution in relation to selected environmental variables.
+
+## Analysis Objectives
+
+The objectives of this analysis are to:
+
+1.  Prepare georeferenced occurrence records for spatial analysis.
+2.  Examine the spatial distribution of the focal taxon.
+3.  Assess spatial data quality and potential spatial clustering.
+4.  Integrate selected environmental variables.
+5.  Explore environmental conditions associated with occurrence records.
+
+```{r}
+#| label: loading the packages
+
+library(tidyverse)
+library(sf)
+library(terra)
+
+```
+
+```{r}
+#| label: loading the dataset
+
+roosevelt_elk <- read_rds("roosevelt_elk_validated.rds")
+
+dim(roosevelt_elk)
+glimpse(roosevelt_elk)
+```
+
+```{r}
+#| label: georeferenced-records
+
+roosevelt_elk_geo <- roosevelt_elk %>% 
+  filter(
+    !is.na(decimal_latitude),
+    !is.na(decimal_longitude)
+  )
+
+roosevelt_elk_geo
+```
+
+```{r}
+#| label: verify coordinate completeness
+
+roosevelt_elk_geo %>% 
+  summarise(
+    total_records = n(),
+    missing_longitudes = sum(is.na(decimal_longitude)),
+    missing_latitudes = sum(is.na(decimal_latitude))
+  )
+
+```
+
+```{r}
+#| label: taxonomic group georeferenced
+
+roosevelt_elk_geo %>% 
+  count(
+    taxonomic_interpretation,
+    sort = TRUE
+  )
+
+```
+
+```{r}
+#| label: temporal range by taxonomic group
+
+roosevelt_elk_geo %>%
+  group_by(taxonomic_interpretation) %>% 
+  summarise(
+    records = n(),
+    earliest_year = min(year, na.rm = TRUE),
+    latest_year = max(year, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+### Creating the Focal Dataset
+
+```{r}
+#| label: focal analysis dataset
+
+roosevelt_elk_focal <- roosevelt_elk_geo %>%
+  filter(
+    taxonomic_interpretation == "Cervus_canadensis"
+  )
+
+# verifying 
+
+roosevelt_elk_focal %>% 
+  summarise(
+    total_records = n(),
+    earliest_year = min(year, na.rm = TRUE),
+    latest_year = max(year, na.rm = TRUE)
+  )
+```
+
+```{r}
+#| label: standardize-state-names
+
+roosevelt_elk_focal <- roosevelt_elk_focal %>%
+  mutate(
+    state_standardized = case_when(
+      state_province == "California (CA)" ~ "California",
+      state_province == "Washington State (WA)" ~ "Washington",
+      TRUE ~ state_province
+    )
+  )
+```
+
+## creating the sf spatial object
+
+```{r}
+#| label: Loading the spatial packages
+
+library(sf)  # although i had loaded it in first.
+
+```
+
+```{r}
+#| label: converting to sf object
+
+roosevelt_elk_sf <- roosevelt_elk_focal %>% 
+  st_as_sf(
+    coords = c(
+      "decimal_longitude",
+      "decimal_latitude"
+  ),
+  crs = 4326,
+  remove = FALSE
+)
+
+
+```
+
+```{r}
+#| label: verifying sf object
+
+roosevelt_elk_sf
+
+#checking the coordinate reference system
+
+st_crs(roosevelt_elk_sf)
+
+
+# checking the spatial extent
+
+st_bbox(roosevelt_elk_sf)
+```
+
+```{r}
+#|label: check the duplicates
+
+roosevelt_elk_sf %>% 
+  count(
+    decimal_longitude,
+    decimal_latitude,
+    sort = TRUE
+  ) %>% 
+  summarise(
+    totaL_unique_locations = n(),
+    location_with_duplicates = sum(n >1),
+    maximum_records_at_one_location = max(n)
+  )
+
+```
+
+```{r}
+#| label: duplicate-record-summary
+
+duplicate_coordinates <- roosevelt_elk_focal %>%
+  count(
+    decimal_longitude,
+    decimal_latitude,
+    name = "records_at_location"
+  )
+
+duplicate_coordinates %>%
+  summarise(
+    total_locations = n(),
+    unique_record_locations = sum(records_at_location == 1),
+    duplicated_locations = sum(records_at_location > 1),
+    records_in_duplicated_locations = sum(
+      records_at_location[records_at_location > 1]
+    )
+  ) %>% 
+  print(width = Inf)
+```
+
+```{r}
+#| label: duplicate-coordinate-details
+
+duplicate_coordinates %>% 
+  filter(records_at_location > 1) %>% 
+  arrange(desc(records_at_location)) %>% 
+  slice_head(n = 20)
+
+```
+
+```{r}
+#| label: duplicate freqency distribution
+
+duplicate_coordinates %>% 
+  count(
+    records_at_location, 
+    name = "number_of_locations", 
+    sort = TRUE
+  )
+
+```
+
+The focal dataset contained 4,071 occurrence records representing 3,774 unique coordinate locations. Most locations (3,629) were represented by a single record, while 145 locations contained multiple records. Exact coordinate duplicates were retained at this stage because duplicate handling depends on the requirements of subsequent spatial and environmental analyses.
+
+```{r}
+#| label: standardize-state-names
+
+roosevelt_elk_focal <- roosevelt_elk_focal %>%
+  mutate(
+    state_standardized = case_when(
+      state_province == "California (CA)" ~ "California",
+      state_province == "Washington State (WA)" ~ "Washington",
+      TRUE ~ state_province
+    )
+  )
+```
+
+```{r}
+#| label: focal-records-by-state
+
+roosevelt_elk_focal %>%
+  count(
+    state_standardized,
+    sort = TRUE
+  ) %>%
+  print(n = Inf)
+```
+
+```{r}
+#| label: spatial-study-area-summary 
+# delete this during the final github push
+
+roosevelt_elk_focal %>%
+  summarise(
+    minimum_longitude = min(decimal_longitude),
+    maximum_longitude = max(decimal_longitude),
+    minimum_latitude = min(decimal_latitude),
+    maximum_latitude = max(decimal_latitude)
+  )
+```
+
+```{r}
+#| label: focal-spatial-extent
+
+roosevelt_elk_focal %>%
+  summarise(
+    minimum_longitude = min(decimal_longitude),
+    maximum_longitude = max(decimal_longitude),
+    minimum_latitude = min(decimal_latitude),
+    maximum_latitude = max(decimal_latitude)
+  )
+```
+
+```{r}
+#| label: alaska records
+
+roosevelt_elk_focal %>%
+  filter(state_standardized == "Alaska") %>%
+  select(
+    gbif_id,
+    decimal_latitude,
+    decimal_longitude,
+    locality,
+    year
+  ) %>%
+  print(n = Inf)
+```
+
+```{r}
+#install.packages("tigris")
+
+library(tigris)
+options(tigris_use_cache = TRUE)
+```
+
+```{r}
+#| label: get-state-boundaries
+
+us_states <- states(cb = TRUE)
+
+us_states
+```
+
+```{r}
+#| label: select-study-states
+
+study_states <- us_states %>%
+  filter(
+    STUSPS %in% c("CA", "OR", "WA", "AK")
+  )
+
+study_states
+```
+
+```{r}
+#| label: verify-study-states
+
+study_states %>%
+  st_drop_geometry() %>%
+  select(
+    STUSPS,
+    NAME
+  )
+```
+
+```{r}
+#| label: check-spatial-crs
+
+st_crs(roosevelt_elk_sf)
+st_crs(study_states)
+```
+
+```{r}
+#| label: align spatial crs
+
+study_states <- study_states %>%
+  st_transform(  #MOVING FORWARD  USE THIS: st_crs(roosevelt_elk_sf, earlier it was crs(roose...))
+    crs = st_crs(roosevelt_elk_sf)
+  )
+
+```
+
+```{r}
+#| label: verifying the aligned crs
+
+st_crs(roosevelt_elk_sf)
+st_crs(study_states)
+
+```
+
+```{r}
+#| label: Focal occurrence map
+
+ggplot()+
+  geom_sf(
+    data = study_states,
+    fill = "grey98",
+    color = "grey40"
+  ) +
+  geom_sf(
+    data = roosevelt_elk_sf,
+    size = 1,
+    alpha = 0.5,
+  ) +
+  coord_sf() +
+  theme_minimal() +
+  labs(
+    title = "Roosevelt Elk Occurrence Records",
+    x = "Longitude",
+    y = "Latitude"
+  )
+  
+  
+```
+
+```{r}
+#| label: spatial-state-validation
+
+elk_with_state <- st_join(
+  roosevelt_elk_sf,
+  study_states %>%
+    select(
+      STUSPS,
+      NAME
+    )
+)
+```
+
+```{r}
+#| label: compare-reported-and-spatial-state
+
+elk_with_state %>%
+  st_drop_geometry() %>%
+  count(
+    state_standardized,
+    STUSPS,
+    sort = TRUE
+  ) %>%
+  print(n = Inf)
+
+
+```
+
+```{r}
+# this is showing the error; so diagnosing the errors
+
+names(elk_with_state)
+glimpse(elk_with_state)
+names(elk_with_state)[grepl("state|STUSPS", names(elk_with_state), ignore.case = TRUE)]
+
+names(roosevelt_elk)[grepl("state|STUSPS", names(roosevelt_elk), ignore.case = TRUE)]
+
+names(roosevelt_elk_focal)[grepl("state|STUSPS", names(roosevelt_elk_focal), ignore.case = TRUE)]
+
+names(roosevelt_elk_geo)[grepl("state|STUSPS", names(roosevelt_elk_geo), ignore.case = TRUE)]
+
+names(roosevelt_elk_sf)[grepl("state|STUSPS", names(roosevelt_elk_sf), ignore.case = TRUE)]
+```
+
+```{r}
+elk_with_state %>% 
+  filter(
+    is.na(STUSPS),
+  ) %>% 
+  st_drop_geometry() %>% 
+  select(
+    gbif_id,
+    state_standardized,
+    decimal_latitude,
+    decimal_longitude,
+    locality,
+    year
+  ) %>% 
+  print(width = Inf)
+
+
+elk_with_state %>%
+  filter(is.na(STUSPS)) %>%
+  st_drop_geometry() %>%
+  select(
+    gbif_id,
+    state_standardized,
+    decimal_latitude,
+    decimal_longitude,
+    coordinate_uncertainty_in_meters,
+    locality,
+    year
+  ) %>%
+  print(n = Inf, width = Inf)
+
+
+# inspecting the actual coordinates and uncertainity for the 51 records
+
+elk_with_state %>% 
+  filter(is.na(STUSPS)) %>% 
+  st_drop_geometry() %>% 
+  select(
+    gbif_id,
+    state_standardized,
+    decimal_latitude,
+    decimal_longitude,
+    coordinate_uncertainty_in_meters,
+    locality,
+    year
+  ) %>% 
+  print(n = Inf, width = Inf)
+```
+
+```{r}
+#|label: state spatial validation summary
+
+elk_with_state %>% 
+  st_drop_geometry() %>% 
+  mutate(
+    state_match = case_when(
+      is.na(state_standardized) & is.na(STUSPS) ~ "Both states missing",
+      is.na(STUSPS) ~ "No spatial state",
+      state_standardized == NAME ~ "Match",
+      TRUE ~ "Mismatch"
+    )
+  ) %>% 
+  count(state_match, sort = TRUE)
+
+```
+
+Spatial validation showed that 4,020 of 4,071 focal occurrence records had coordinates consistent with their reported state. Fifty records did not intersect the selected state polygons, primarily representing coastal/offshore coordinates, while one record lacked both a reported state and a spatially assigned state. No records showed a direct conflict between the reported state and the state inferred from spatial location.
+
+```{r}
+#| label: focal-coordinate-uncertainty
+
+roosevelt_elk_focal %>%
+  summarise(
+    total_records = n(),
+    uncertainty_present = sum(
+      !is.na(coordinate_uncertainty_in_meters)
+    ),
+    uncertainty_missing = sum(
+      is.na(coordinate_uncertainty_in_meters)
+    ),
+    minimum_uncertainty_m = min(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+    median_uncertainty_m = median(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+    q75_uncertainty_m = quantile(
+      coordinate_uncertainty_in_meters,
+      0.75,
+      na.rm = TRUE
+    ),
+    q95_uncertainty_m = quantile(
+      coordinate_uncertainty_in_meters,
+      0.95,
+      na.rm = TRUE
+    ),
+    maximum_uncertainty_m = max(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    )
+  ) %>% 
+  print(n = Inf, width = Inf)
+
+```
+
+```{r}
+#| label: coordinate-uncertainty-distribution
+
+ggplot(
+  roosevelt_elk_focal %>%
+    filter(!is.na(coordinate_uncertainty_in_meters)),
+  aes(x = coordinate_uncertainty_in_meters)
+) +
+  geom_histogram(bins = 50) +
+  scale_x_log10() +
+  theme_minimal() +
+  labs(
+    title = "Distribution of Coordinate Uncertainty",
+    x = "Coordinate uncertainty (m, log scale)",
+    y = "Number of records"
+  )
+```
+
+```{r}
+#| label: coordinate-uncertainty-classes
+
+roosevelt_elk_focal %>%
+  mutate(
+    uncertainty_class = case_when(
+      is.na(coordinate_uncertainty_in_meters) ~ "Missing",
+      coordinate_uncertainty_in_meters <= 100 ~ "≤ 100 m",
+      coordinate_uncertainty_in_meters <= 1000 ~ "101 m–1 km",
+      coordinate_uncertainty_in_meters <= 10000 ~ "1–10 km",
+      coordinate_uncertainty_in_meters <= 100000 ~ "10–100 km",
+      TRUE ~ "> 100 km"
+    )
+  ) %>%
+  count(
+    uncertainty_class,
+    sort = FALSE
+  )
+```
+
+```{r}
+#| label: coordinate-uncertainty-by-state
+
+roosevelt_elk_focal %>%
+  mutate(
+    uncertainty_class = case_when(
+      is.na(coordinate_uncertainty_in_meters) ~ "Missing",
+      coordinate_uncertainty_in_meters <= 100 ~ "≤ 100 m",
+      coordinate_uncertainty_in_meters <= 1000 ~ "101 m–1 km",
+      coordinate_uncertainty_in_meters <= 10000 ~ "1–10 km",
+      coordinate_uncertainty_in_meters <= 100000 ~ "10–100 km",
+      TRUE ~ "> 100 km"
+    )
+  ) %>%
+  count(state_standardized, uncertainty_class) %>%
+  arrange(state_standardized, uncertainty_class) %>% 
+  print(n = Inf, width = Inf)
+```
+
+```{r}
+#| label: inspect-extreme-uncertainty
+
+roosevelt_elk_focal %>%
+  filter(coordinate_uncertainty_in_meters > 100000) %>%
+  select(
+    gbif_id,
+    state_standardized,
+    decimal_latitude,
+    decimal_longitude,
+    coordinate_uncertainty_in_meters,
+    locality,
+    year,
+    basis_of_record
+  ) %>%
+  arrange(desc(coordinate_uncertainty_in_meters)) %>%
+  print(n = Inf, width = Inf)
+```
+
+We have now established:
+
+1.  4,071 focal records.
+
+2.  3,271 have reported uncertainty.
+
+3.  2,652 (65.2%) are ≤1 km.
+
+4.  2,996 (73.6%) are ≤10 km.
+
+5.  13 (0.3%) exceed 100 km.
+
+6.  800 (19.7%) have missing uncertainty.
+
+7.  The extreme records have no locality information and are spatially imprecise.
+
+### choosing the projected CRS
+
+```{r}
+#| label: spatial-extent-summary
+
+st_bbox(roosevelt_elk_sf)
+```
+
+```{r}
+#| label: study-area-records
+
+roosevelt_elk_focal %>%
+  count(state_standardized, sort = TRUE)
+```
+
+## Main Spatial Dataset
+
+create that subset and verify it before projecting anything:
+
+```{r}
+#| label: contiguous-study-area
+
+roosevelt_elk_contiguous <- roosevelt_elk_focal %>%
+  filter(
+    state_standardized %in% c(
+      "California",
+      "Oregon",
+      "Washington"
+    )
+  )
+
+roosevelt_elk_contiguous %>%
+  count(state_standardized, sort = TRUE)
+```
+
+```{r}
+#| label: contiguous-study-area-sf
+
+roosevelt_elk_contiguous_sf <- roosevelt_elk_contiguous %>%
+  st_as_sf(
+    coords = c("decimal_longitude", "decimal_latitude"),
+    crs = 4326,
+    remove = FALSE
+  )
+
+roosevelt_elk_contiguous_sf
+
+st_bbox(roosevelt_elk_contiguous_sf)
+```
+
+```{r}
+#| label: project-study-area
+
+roosevelt_elk_contiguous_sf_5070 <- roosevelt_elk_contiguous_sf %>%
+  st_transform(crs = 5070)
+
+st_crs(roosevelt_elk_contiguous_sf_5070)
+
+st_bbox(roosevelt_elk_contiguous_sf_5070)
+```
+
+```{r}
+#| label: projected-occurrence-map
+
+ggplot() +
+  geom_sf(
+    data = study_states %>%
+      filter(STUSPS %in% c("CA", "OR", "WA")) %>%
+      st_transform(5070),
+    fill = "grey95",
+    color = "grey40"
+  ) +
+  geom_sf(
+    data = roosevelt_elk_contiguous_sf_5070,
+    alpha = 0.4,
+    size = 0.8
+  ) +
+  coord_sf() +
+  theme_minimal() +
+  labs(
+    title = "Roosevelt Elk Occurrence Records",
+    subtitle = "California, Oregon, and Washington",
+    x = NULL,
+    y = NULL
+  )
+```
+
+```{r}
+#| label: occurrence-grid
+
+grid <- st_make_grid(
+  roosevelt_elk_contiguous_sf_5070,
+  cellsize = 10000,
+  square = TRUE
+)
+
+grid_sf <- st_sf(
+  grid_id = seq_along(grid),
+  geometry = grid
+)
+
+grid_counts <- grid_sf %>%
+  mutate(
+    occurrence_count = lengths(
+      st_intersects(
+        geometry,
+        roosevelt_elk_contiguous_sf_5070
+      )
+    )
+  )
+
+grid_counts
+
+head(grid_counts)
+```
+
+```{r, eval=FALSE}
+#| label: occurrence-grid-map
+# don't use this chunk 
+
+
+ggplot(grid_counts) +
+  geom_sf(
+    aes(fill = occurrence_count),
+    color = NA
+  ) +
+  geom_sf(
+    data = roosevelt_elk_contiguous_sf_5070,
+    size = 0.4,
+    alpha = 0.25
+  ) +
+  theme_minimal() +
+  labs(
+    title = "Roosevelt Elk Occurrence Density",
+    subtitle = "10 × 10 km grid cells, California–Oregon–Washington",
+    fill = "Occurrence records"
+  )
+```
+
+```{r}
+#| label: prepare-final-analysis-data
+
+roosevelt_elk_analysis_sf <- roosevelt_elk_contiguous_sf_5070 %>%
+  mutate(
+    uncertainty_class = case_when(
+      is.na(coordinate_uncertainty_in_meters) ~ "Missing",
+      coordinate_uncertainty_in_meters <= 100 ~ "≤ 100 m",
+      coordinate_uncertainty_in_meters <= 1000 ~ "101 m–1 km",
+      coordinate_uncertainty_in_meters <= 10000 ~ "1–10 km",
+      coordinate_uncertainty_in_meters <= 100000 ~ "10–100 km",
+      TRUE ~ "> 100 km"
+    )
+  )
+
+roosevelt_elk_analysis_sf
+```
+
+```{r}
+#| label: final-analysis-check
+
+roosevelt_elk_analysis_sf %>%
+  summarise(
+    records = n(),
+    geometry_valid = all(st_is_valid(geometry)),
+    crs = st_crs(geometry)$epsg,
+    missing_coordinates = sum(is.na(decimal_latitude) | is.na(decimal_longitude)),
+    states = n_distinct(state_standardized)
+  )
+```
+
+```{r}
+#| label: save-analysis-data
+
+saveRDS(
+  roosevelt_elk_contiguous_sf_5070,
+  "roosevelt_elk_contiguous_sf_5070.rds"
+)
+
+
+saveRDS(
+  roosevelt_elk_analysis_sf,
+  "roosevelt_elk_analysis_sf.rds"
+)
+```

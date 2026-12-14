@@ -1,0 +1,45 @@
+Roosevelt Elk GBIF cleaning report
+=====================================
+
+Raw file: rooseveltelk_gbif.csv
+Raw records: 4,120
+Raw columns: 50
+
+IMPORTANT FORMAT NOTE
+The GBIF "simple occurrence" download is TAB-delimited despite the .csv extension.
+
+TAXONOMY
+GBIF scientificName = Cervus canadensis: 4,071
+Legacy verbatim name Cervus elaphus roosevelti: 49
+Verbatim Cervus canadensis roosevelti: 4,071
+
+COORDINATES
+Records with coordinates: 4,104
+Records missing coordinates: 16
+
+STATE COUNTS
+stateProvince
+Oregon                   1853
+California               1457
+Washington                786
+California (CA)            10
+Washington State (WA)       7
+Alaska                      6
+NaN                         1
+
+QC FLAGS
+Alaska records: 6
+Coordinate uncertainty >1 km: 639
+Coordinate uncertainty >10 km: 281
+Legacy taxonomy name: 49
+
+IMPORTANT
+No occurrence records were deleted in this file.
+The QC columns are flags for investigation before habitat analysis.
+Keep the original GBIF download unchanged as the raw source.
+
+Standardized project taxonomy:
+Cervus canadensis roosevelti
+
+Both GBIF's current scientificName and the original verbatimScientificName
+are retained for traceability.

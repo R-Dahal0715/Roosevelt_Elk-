@@ -1,0 +1,729 @@
+---
+title: "04_exploration"
+author: "Ranjan"
+format: html
+editor: visual
+format:
+  html:
+    toc: true
+    code-fold: true
+    code-line-numbers: true
+execute:
+  echo: true
+  warning: true
+  message: false
+editor_options:
+  chunk_output_type: console
+---
+
+# Overview
+
+This document explores temporal, geographic, and descriptive patterns in the validated Roosevelt elk occurrence dataset obtained from the Global Biodiversity Information Facility (GBIF).
+
+The purpose of this exploratory stage is to understand the structure and distribution of occurrence records before conducting further spatial or ecological analyses. Exploratory analyses are descriptive and do not constitute formal inference about Roosevelt elk abundance, population trends, or habitat preference.
+
+```{r}
+#| label: loading the necessary packages
+
+library(tidyverse)
+library(lubridate)
+
+
+```
+
+```{r}
+#| label: loading the validated dataset
+
+roosevelt_elk <- read_rds("roosevelt_elk_validated.rds")
+
+dim(roosevelt_elk)
+
+glimpse(roosevelt_elk)
+
+
+# compact summary of the data
+
+roosevelt_elk %>% 
+  summarise(
+    total_records = n(),
+    total_variables = ncol(roosevelt_elk),
+    earliest_year = min(year, na.rm = TRUE),
+    latest_year = max(year, na.rm = TRUE)
+  )
+```
+
+```{r}
+#| label: records of taxonomic interpretation
+
+roosevelt_elk %>% 
+  count(
+    taxonomic_interpretation, sort = TRUE
+  )
+
+
+roosevelt_elk %>% 
+  count(
+    focal_taxon, sort = TRUE
+  )
+```
+
+```{r}
+#| label: basis of record 
+
+basis_sumamry <- roosevelt_elk %>% 
+  count(basis_of_record, sort = TRUE)
+
+basis_sumamry
+
+#plotting this 
+
+basis_sumamry %>% 
+  ggplot(
+    aes(
+      x = reorder(basis_of_record, n),
+      y = n
+    )
+  ) + 
+  geom_col()+
+  coord_flip()+
+  labs(
+    title = "Roosevelt Elk Records by Basis of Record",
+    x = "Basis of Record",
+    y = "Number of Occurrence Records"
+  )
+
+```
+
+# Temporal Exploration
+
+```{r}
+#| label : Records by year
+
+records_by_year <- roosevelt_elk %>% 
+  count(
+    year, sort = FALSE
+  )
+
+View(records_by_year)
+
+#checking the missing data
+
+roosevelt_elk %>% 
+  summarise(
+    missing_values = sum(is.na(year))
+  )
+```
+
+```{r}
+#| label: plotting the records by year
+
+records_by_year %>% 
+  ggplot(
+    aes(
+      x = year, 
+      y = n
+    )
+  )+
+  geom_col()+
+  labs(
+    title = "Roosevelt Elk Occurrence Records by Year",
+    y = "Number of occurences",
+    x = " Year"
+  )
+
+
+records_by_year %>% 
+  filter(!is.na(year)) %>% 
+  ggplot(
+    aes(
+      x = year, 
+      y = n
+    )
+  )+
+  geom_col()+
+  labs(
+    title = "Roosevelt Elk Occurrence Records by Year",
+    y = "Number of occurences",
+    x = " Year"
+  )
+```
+
+```{r}
+#| label : Records by month 
+
+records_by_month <- roosevelt_elk %>% 
+  count(
+    month, sort = FALSE
+  )
+
+records_by_month
+
+# checking the missing values
+roosevelt_elk %>% 
+  summarise(
+    missing_values = sum(is.na(month))
+  )
+
+# renaming the numbers into the month
+records_by_month <- records_by_month %>% 
+  mutate(
+    month_name = month(month, label = TRUE, abbr = FALSE)
+  )
+
+records_by_month
+
+#plotting 
+records_by_month %>% 
+  filter(!is.na(month)) %>% 
+  ggplot(
+    aes(
+      x = reorder(month_name, -n), # - means decreasing order
+      y = n
+    )
+  )+
+  geom_col()+
+  labs(
+    title = " Roosevelt Elk Occurrence Records by Month",
+    x = "Month",
+    y = "Number of Occurrences"
+  )
+```
+
+```{r}
+#| label : Records by year and base of records
+
+records_year_basis <- roosevelt_elk %>% 
+  filter(!is.na(year)) %>% 
+  count(
+    year,
+    basis_of_record, 
+  )
+
+View(records_year_basis)
+
+#plotting
+
+records_year_basis %>% 
+  ggplot(
+    aes(
+      x = year,
+      y = n,
+      fill = basis_of_record
+    )
+  )+
+  geom_col()+
+  labs(
+    title = "Roosevelt Elk Occurrene Records by Year and Basis of Record",
+    x = "Year",
+    y = "Number of Occurrence Records",
+    fill = "Basis of Records"
+  )
+```
+
+```{r}
+#| label: records by the decade
+
+records_by_decade <- roosevelt_elk %>% 
+  filter(!is.na(year)) %>% 
+  mutate(
+    decade = floor(year/10) * 10
+  ) %>% 
+  count(decade)
+
+records_by_decade
+
+# plotting the decade 
+
+records_by_decade %>% 
+  ggplot(
+    aes(
+      x = decade,
+      y = n
+    )
+  )+
+  geom_col()+
+  labs(
+    title = "Roosevelt Elk Occurrences Record by Decade",
+    x = 'Decades record',
+    y = "Number of Occurrences"
+  )
+```
+
+```{r}
+#| label: Temporal patterns between two taxonomic groups
+
+roosevelt_elk %>%
+  filter(!is.na(year)) %>% 
+  count(year, taxonomic_interpretation) %>% 
+  ggplot(
+    aes(
+      x = year, 
+      y = n,
+      fill = taxonomic_interpretation
+    )
+  )+
+  geom_col()+
+  labs(
+    title = "Comparison of Temporal Patterns between two taxonomic groups",
+    x  = "Year",
+    y = "NUmber of Occurrences"
+  )
+
+```
+
+# Geographical exploration
+
+```{r}
+#| label : records by state
+
+records_by_state <- roosevelt_elk %>% 
+  count(
+    state_province, sort = FALSE
+  )
+
+records_by_state
+
+
+#plot
+
+records_by_state %>% 
+  filter(!is.na(state_province)) %>% 
+  ggplot(
+    aes(
+      x = state_province,
+      y = n
+    )
+  ) +
+  geom_col()+
+  labs(
+    title =  "Roosevelt Elk Occurrence Records by State",
+    x = "State",
+    y = "Number of Occurrence Records"
+  )
+```
+
+```{r}
+#| label: Checking the missing coordinates
+
+
+roosevelt_elk %>% 
+  summarise(
+    total_records = n(),
+    missing_longitude = sum(is.na(decimal_longitude)),
+    missing_latitude = sum(is.na(decimal_latitude)),
+    complete_coordinates = sum(
+      !is.na(decimal_longitude) & 
+      !is.na(decimal_latitude)
+    )
+  )
+
+```
+
+The missing coordinates shows that there are 16 longitude and latitude missing, now we are checking if they are from the same or different coordinates.
+
+```{r}
+#| label: Coordinate completeness
+
+roosevelt_elk %>% 
+  summarise(
+    total_records = n(),
+    
+    complete_coordinates = sum(
+      !is.na(decimal_latitude)&
+        !is.na(decimal_longitude)
+    ),
+    
+    missing_both = sum(
+      is.na(decimal_latitude) &
+        is.na(decimal_longitude)
+    ),
+    
+    missing_latitude = sum(
+      is.na(decimal_latitude) &
+        !is.na(decimal_longitude)
+    ),
+    missing_longitude = sum(
+      !is.na(decimal_latitude) &
+        is.na(decimal_longitude)
+    )
+  )
+
+```
+
+While checking the records through the states. it shows some duplication wit repeated names with its short form attached like California and California (CA), we will fix it to make the standard version.
+
+```{r}
+#| label: Standardization of the state names
+
+roosevelt_elk <- roosevelt_elk %>% 
+  mutate(
+    state_standardized = case_when(
+      
+      state_province %in% c(
+        "California", 
+        "California (CA)"
+      ) ~ "California",
+      
+      state_province %in% c(
+        "Washington",
+        "Washington State (WA)"
+      ) ~ "Washington",
+      
+      TRUE ~ state_province
+    )
+  )
+
+```
+
+```{r}
+#| label: Verifiying the standardization 
+
+roosevelt_elk %>% 
+  count(
+    state_province,
+    state_standardized, sort = TRUE
+  ) %>% 
+  print(n = Inf)
+```
+
+```{r}
+# corrected summary 
+
+records_by_state <- roosevelt_elk %>% 
+  count(
+    state_standardized,
+    sort = TRUE
+  )
+
+records_by_state
+
+#plotting it 
+
+records_by_state %>% 
+  filter(!is.na(state_standardized)) %>% 
+  ggplot(
+    aes(
+      x = reorder(state_standardized, -n),
+      y = n
+    )
+  )+
+  geom_col()+
+  labs(
+    title = 'Roosevelt Elk Occurrences by State',
+    x = "State",
+    y = "Number of Occurrences"
+  )
+```
+
+### Spatial Distribution
+
+```{r}
+#| label: georeferenced-records
+
+
+roosevelt_elk_geo <- roosevelt_elk %>% 
+  filter(
+    !is.na(decimal_latitude),
+    !is.na(decimal_longitude)
+  )
+
+roosevelt_elk_geo
+
+#summary of missing in geo 
+
+roosevelt_elk_geo %>% 
+  summarise(
+    
+    total_number = n(),
+    missing_latitude = sum(is.na(decimal_latitude)),
+    missing_longitude = sum(is.na(decimal_longitude))
+  )
+```
+
+### Creating the occurrence map
+
+```{r}
+#| label: land-mapping packages
+#install.packages("maps")
+library(maps)
+
+```
+
+```{r}
+#| label: exploratory-occurrence map
+
+usa_map <- map_data("state")
+
+ggplot() +
+  geom_polygon(
+    data = usa_map,
+    aes(
+      x = long,
+      y = lat,
+      group = group
+    ),
+    fill = "white",
+    color = "gray60"
+  ) +
+  geom_point(
+    data = roosevelt_elk_geo,
+    aes(
+      x = decimal_longitude,
+      y = decimal_latitude
+    ),
+    alpha = 0.4,
+    size = 0.8
+  ) +
+  coord_fixed(
+    xlim = c(-155, -115),
+    ylim = c(30, 60)
+  ) +
+  labs(
+    title = "Exploratory Distribution of Roosevelt Elk Occurrence Records",
+    x = "Longitude",
+    y = "Latitude"
+  ) +
+  theme_minimal()
+  
+```
+
+Roosevelt elk occurrence records were concentrated primarily along the Pacific coast of California, Oregon, and Washington. A small number of geographically separated records occurred in Alaska. The spatial pattern represents the distribution of GBIF occurrence records and should not be interpreted directly as a measure of species abundance or sampling-independent distribution.
+
+#### Geographic distribution by taxonomic interpretation
+
+```{r}
+#| label : georeferenced by the taxon-records
+
+roosevelt_elk_geo %>% 
+  count(taxonomic_interpretation, sort = TRUE)
+
+
+#plotting this in the map 
+
+ggplot() +
+  geom_polygon(
+    data = usa_map,
+    aes(
+      x = long,
+      y = lat,
+      group = group
+    ),
+    fill = "white",
+    color = "gray60"
+  ) +
+  geom_point(
+    data = roosevelt_elk_geo,
+    aes(
+      x = decimal_longitude,
+      y = decimal_latitude,
+      shape = taxonomic_interpretation
+    ),
+    alpha = 0.6,
+    size = 1.2
+  ) +
+  coord_fixed(
+    xlim = c(-155, -115),
+    ylim = c(30, 60)
+  ) +
+  labs(
+    title = "Roosevelt Elk Occurrence Records by Taxonomic Interpretation",
+    x = "Longitude",
+    y = "Latitude",
+    shape = "Taxonomic Interpretation"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+#| label: coordinate uncertaininty summary 
+
+roosevelt_elk %>% 
+  summarise(
+    total_records = n(),
+    
+    records_with_certaininty = sum(
+      !is.na(coordinate_uncertainty_in_meters)
+    ),
+    
+    missing_uncertainity = sum(
+      is.na(coordinate_uncertainty_in_meters)
+    ),
+    
+    minimun_uncertainity = min(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+    
+    maximum_uncertainity = max(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+    
+    median_uncertainitity = median(
+      coordinate_uncertainty_in_meters, 
+      na.rm = TRUE
+    )
+  ) %>%
+  print(width = Inf)
+
+```
+
+```{r}
+#| label: coordinate uncertainty distribution
+
+roosevelt_elk %>%
+  summarise(
+    minimum = min(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+
+    q25 = quantile(
+      coordinate_uncertainty_in_meters,
+      0.25,
+      na.rm = TRUE
+    ),
+
+    median = median(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+
+    q75 = quantile(
+      coordinate_uncertainty_in_meters,
+      0.75,
+      na.rm = TRUE
+    ),
+
+    q95 = quantile(
+      coordinate_uncertainty_in_meters,
+      0.95,
+      na.rm = TRUE
+    ),
+
+    maximum = max(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    )
+  ) %>%
+  print(width = Inf)
+```
+
+```{r}
+# plotting a histogram
+
+roosevelt_elk %>%
+  filter(
+    !is.na(coordinate_uncertainty_in_meters),
+    coordinate_uncertainty_in_meters > 0
+  ) %>%
+  ggplot(
+    aes(
+      x = coordinate_uncertainty_in_meters
+    )
+  ) +
+  geom_histogram(
+    bins = 50
+  ) +
+  scale_x_log10() +
+  labs(
+    title = "Distribution of Coordinate Uncertainty",
+    x = "Coordinate Uncertainty (meters, log scale)",
+    y = "Number of Occurrence Records"
+  )
+```
+
+```{r}
+#| label: coordinate uncertainty by taxonomy
+
+roosevelt_elk %>%
+  group_by(taxonomic_interpretation) %>%
+  summarise(
+    total_records = n(),
+    
+    records_with_uncertainty = sum(
+      !is.na(coordinate_uncertainty_in_meters)
+    ),
+    
+    missing_uncertainty = sum(
+      is.na(coordinate_uncertainty_in_meters)
+    ),
+    
+    median_uncertainty = median(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+    
+    q75_uncertainty = quantile(
+      coordinate_uncertainty_in_meters,
+      0.75,
+      na.rm = TRUE
+    ),
+    
+    maximum_uncertainty = max(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    )
+  ) %>%
+  print(width = Inf)
+
+
+#plotting
+
+#| label: coordinate uncertainty by taxonomic interpretation plot
+
+roosevelt_elk %>%
+  filter(
+    !is.na(coordinate_uncertainty_in_meters),
+    coordinate_uncertainty_in_meters > 0
+  ) %>%
+  ggplot(
+    aes(
+      x = taxonomic_interpretation,
+      y = coordinate_uncertainty_in_meters
+    )
+  ) +
+  geom_boxplot() +
+  scale_y_log10() +
+  labs(
+    title = "Coordinate Uncertainty by Taxonomic Interpretation",
+    x = "Taxonomic Interpretation",
+    y = "Coordinate Uncertainty (meters, log scale)"
+  )
+```
+
+Records associated with the two taxonomic interpretations showed different coordinate uncertainty distributions. Records interpreted as *Cervus elaphus* generally had higher reported coordinate uncertainty than records interpreted as *Cervus canadensis*. This comparison is descriptive and should be interpreted cautiously because of the substantially smaller number of *Cervus elaphus* records.
+
+```{r}
+#| label: records by dataset
+
+roosevelt_elk %>%
+  count(
+    dataset_key,
+    taxonomic_interpretation,
+    sort = TRUE
+  ) %>%
+  print(n = Inf)
+```
+
+## Data sources
+
+Occurrence records were obtained from seven GBIF datasets. The majority of records interpreted as `Cervus_canadensis` originated from a single dataset, which contributed 4,053 of the 4,071 records in that group. In contrast, records interpreted as `Cervus_elaphus` were distributed across four datasets and primarily consisted of historical preserved specimens.
+
+Dataset-level differences were explored descriptively to provide context for variation in taxonomic interpretation, temporal coverage, and record type. No dataset-based filtering was applied during the exploratory stage.
+
+# Summary of Exploratory Findings
+
+The validated Roosevelt elk occurrence dataset contained 4,120 records spanning the period from 1878 to 2026. Two GBIF taxonomic interpretations were present: `Cervus_canadensis` (4,071 records) and `Cervus_elaphus` (49 records). All records retained in the validated dataset contained the verbatim taxonomic designation `roosevelti`.
+
+Most records were classified as `HUMAN_OBSERVATION`, while a smaller number were `PRESERVED_SPECIMEN`. The preserved specimen records were primarily associated with the `Cervus_elaphus` taxonomic interpretation and represented older historical observations.
+
+Occurrence records were concentrated in Oregon, California, and Washington, with a small number of records from Alaska. State names were standardized during exploration to facilitate consistent descriptive summaries.
+
+Temporal exploration showed variation in the number of occurrence records across years, months, and decades. The dataset contained a small number of records with missing temporal information.
+
+Of the 4,120 records, 4,104 contained complete geographic coordinates. Sixteen records lacked both latitude and longitude. An exploratory map was produced to visualize the overall geographic distribution of georeferenced occurrence records.
+
+Coordinate uncertainty information was available for 3,304 records. The distribution of coordinate uncertainty was strongly right-skewed, with a median uncertainty of approximately 52 meters and several records with extremely large uncertainty values. Records associated with the two taxonomic interpretations showed different uncertainty distributions, although comparisons should be interpreted cautiously because of the substantially smaller number of `Cervus_elaphus` records.
+
+The occurrence records originated from seven GBIF datasets. The majority of `Cervus_canadensis` records originated from a single dataset, whereas the `Cervus_elaphus` records were distributed across multiple datasets. No dataset-based or coordinate-uncertainty-based filtering was applied during exploratory analysis.

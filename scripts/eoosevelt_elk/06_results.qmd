@@ -1,0 +1,532 @@
+---
+title: "Roosevelt Elk Results"
+author: "Your Name"
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  echo: true
+  warning: true
+  message: false
+editor_options:
+  chunk_output_type: console
+---
+
+# 1. Overview
+
+This document presents descriptive and spatial results from the final Roosevelt elk occurrence dataset prepared in the preceding workflow.
+
+The analysis uses the final spatial dataset containing focal taxon records from California, Oregon, and Washington. The dataset is stored as an `sf` object using EPSG:5070, NAD83 / Conus Albers.
+
+The results describe:
+
+- the final dataset;
+- the geographic distribution of records;
+- temporal patterns;
+- coordinate uncertainty;
+- observation and data-source characteristics.
+
+These results describe patterns in the available GBIF occurrence records. They should not be interpreted as a formal estimate of species abundance, population density, habitat suitability, or habitat preference.
+
+# 2. Load packages
+
+```{r}
+#| label: loading the packages
+
+library(tidyverse) 
+library(sf) 
+library(tigris)
+library(lubridate)
+```
+
+```{r}
+#| label: laoding the data for analysis
+
+roosevelt_elk_analysis_sf <- read_rds(
+  "roosevelt_elk_analysis_sf.rds"
+)
+
+roosevelt_elk_analysis_sf
+```
+
+## 3. Data Checking
+
+```{r}
+#| label: initial data check
+
+dim(roosevelt_elk_analysis_sf)
+
+glimpse(roosevelt_elk_analysis_sf)
+
+st_crs(roosevelt_elk_analysis_sf)
+
+st_geometry_type(
+  roosevelt_elk_analysis_sf
+) %>% 
+  table
+
+sum(!st_is_valid(roosevelt_elk_analysis_sf))
+#this value should be 0
+
+roosevelt_elk_analysis_sf %>% 
+  summarise(
+    total_records = n(),
+    unique_gbif_records = n_distinct(gbif_id),
+    states = n_distinct(state_standardized),
+    missing_coordinates  = sum(
+      is.na(decimal_latitude) | 
+        is.na(decimal_longitude)
+    )
+  ) %>% 
+  print(n = Inf, width = Inf)
+
+
+```
+
+## 4. Geographic Distribution
+
+```{r}
+records_by_state <- roosevelt_elk_analysis_sf %>% 
+  st_drop_geometry() %>% 
+  count(
+    state_standardized, sort = TRUE
+  )
+
+records_by_state
+
+records_by_state_percentage <- records_by_state %>% 
+  mutate(
+    percentge = round( n/ sum(n) *100 , 2
+                       )
+  )
+
+records_by_state_percentage
+
+# plotting the records by state
+
+ggplot(
+  records_by_state,
+  aes(
+    x = reorder(state_standardized, n),
+    y = n,
+    #fill = state_standardized
+  )
+)+
+  geom_col()+
+  coord_flip()+
+  theme_minimal()+
+  labs(
+    title = "Roosevelt ELk Occurrence Recors by State",
+    x = "State",
+    y = "Number of Occurrence Records"
+  )
+
+
+# spatial distribution map through tigris and Sf packagesdoes
+
+study_states_results <- states(
+  cb = TRUE
+) %>% 
+  filter(
+    STUSPS %in% c("CA", "OR", "WA")
+  ) %>% 
+  st_transform(
+    crs = st_crs(roosevelt_elk_analysis_sf)
+  )
+
+ggplot()+
+  geom_sf(
+    data = study_states_results,
+    fill = "grey95",
+    color = "grey40",
+    linewidth = 0.4
+  ) +
+  geom_sf(
+    data = roosevelt_elk_analysis_sf,
+    alpha = 0.4, 
+    size = 0.8
+  ) +
+  coord_sf()+
+  theme_minimal()+
+  labs(
+    title = "Spatial Distribution of Roosevelt Elk Occurrence Records",
+    x = NULL, 
+    y = NULL
+  )
+```
+
+## 6. Temporal Patterns
+
+```{r}
+
+records_by_year <- roosevelt_elk_analysis_sf %>% 
+  st_drop_geometry() %>% 
+  filter(
+    !is.na(year)
+  ) %>% 
+  count(
+    year, sort = TRUE
+  )
+
+records_by_year
+
+#plotting
+ggplot(
+  records_by_year,
+  aes(
+    x = year,
+    y = n
+  )
+) +
+  geom_line()+
+  geom_point()+
+  theme_minimal()+
+  labs(
+    title = "Roosevelt Elk Occurrence Records by year",
+    x = 'Year',
+    y = "Number of occurrence records"
+  )
+
+records_by_month <- roosevelt_elk_analysis_sf %>% 
+  st_drop_geometry() %>% 
+  filter(
+    !is.na(month)
+  ) %>% 
+  count(
+    month, sort = FALSE
+  ) %>% 
+  arrange(month)
+
+records_by_month
+
+#plotting the months
+
+ggplot(
+  records_by_month,
+  aes(
+    x = month,
+    y = n
+  )
+)+
+  geom_col()+
+  scale_x_continuous(
+    breaks = 1:12
+  )+
+  theme_minimal()+
+  labs(
+    title = "Roosevelt Elk Occurrence Records by Month",
+    x = "Month",
+    y = "Number of occurrence records"
+  )
+  
+
+# by season
+
+records_by_season <- roosevelt_elk_analysis_sf %>% 
+  st_drop_geometry() %>% 
+  mutate(
+    season = case_when(
+      month %in% c(12, 1, 2) ~ "Winter",
+      month %in% c(3, 4, 5) ~ "Spring",
+      month %in% c(6, 7, 8) ~ "Summer",
+      month %in% c(9, 10, 11) ~ "Autumn",
+      TRUE ~ NA_character_
+    )
+  ) %>% 
+  filter(
+    !is.na(season)
+  ) %>% 
+  count(season) %>% 
+  mutate(
+    season = factor(
+      season, 
+      levels = c(
+        "Winter", "Spring", "Summer", "Autumn"
+      )
+    )
+  ) %>% 
+  arrange(season)
+
+records_by_season
+
+# plot the season
+
+ggplot(
+  records_by_season,
+  aes(
+    x = season,
+    y = n
+  )
+)+
+  geom_col()+
+  theme_minimal()+
+  labs(
+    title = "Roosevelt Elk Occurrences by Season",
+    x = 'Season',
+    y = "Number of occurrence records"
+  )
+```
+
+## 7. Coordinate uncertainty
+
+```{r}
+#| label: uncertainty-summary
+
+uncertainty_summary <- roosevelt_elk_analysis_sf %>%
+  st_drop_geometry() %>%
+  summarise(
+    total_records = n(),
+    uncertainty_present = sum(
+      !is.na(coordinate_uncertainty_in_meters)
+    ),
+    uncertainty_missing = sum(
+      is.na(coordinate_uncertainty_in_meters)
+    ),
+    minimum_uncertainty_m = min(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+    median_uncertainty_m = median(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    ),
+    q75_uncertainty_m = quantile(
+      coordinate_uncertainty_in_meters,
+      0.75,
+      na.rm = TRUE
+    ),
+    q95_uncertainty_m = quantile(
+      coordinate_uncertainty_in_meters,
+      0.95,
+      na.rm = TRUE
+    ),
+    maximum_uncertainty_m = max(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    )
+  )
+
+uncertainty_summary
+```
+
+```{r}
+#| label: uncertainity_classes
+
+uncertainity_classes <- roosevelt_elk_analysis_sf %>% 
+  st_drop_geometry() %>% 
+  count(
+    uncertainty_class, sort = FALSE
+  ) %>% 
+  mutate(
+    percentage = round(
+      n / sum(n) * 100,
+    )
+  )
+
+uncertainity_classes
+```
+
+```{r}
+#| label: plot-uncertainty-classes
+
+ggplot(
+  uncertainity_classes,
+  aes(
+    x = uncertainty_class,
+    y = n
+  )
+) +
+  geom_col() +
+  theme_minimal() +
+  labs(
+    title = "Coordinate Uncertainty Classes",
+    x = "Coordinate uncertainty class",
+    y = "Number of occurrence records"
+  ) +
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    )
+  )
+
+
+```
+
+```{r}
+#| label: uncertainty-by-state
+
+uncertainty_by_state <- roosevelt_elk_analysis_sf %>%
+  st_drop_geometry() %>%
+  count(
+    state_standardized,
+    uncertainty_class
+  ) %>%
+  group_by(
+    state_standardized
+  ) %>%
+  mutate(
+    percentage = round(
+      n / sum(n) * 100,
+      2
+    )
+  ) %>%
+  ungroup()
+
+uncertainty_by_state
+```
+
+```{r}
+#| label: plot-uncertainty-by-state
+
+ggplot(
+  uncertainty_by_state,
+  aes(
+    x = state_standardized,
+    y = n,
+    fill = uncertainty_class
+  )
+) +
+  geom_col() +
+  theme_minimal() +
+  labs(
+    title = "Coordinate Uncertainty Classes by State",
+    x = "State",
+    y = "Number of occurrence records",
+    fill = "Uncertainty class"
+  )
+```
+
+## 8. Observation and Data source characteristics
+
+```{r}
+#| label: basis-of-record
+
+records_by_basis <- roosevelt_elk_analysis_sf %>%
+  st_drop_geometry() %>%
+  count(
+    basis_of_record,
+    sort = TRUE
+  ) %>%
+  mutate(
+    percentage = round(
+      n / sum(n) * 100,
+      2
+    )
+  )
+
+records_by_basis
+
+```
+
+```{r}
+#| label: plot-basis-of-record
+
+ggplot(
+  records_by_basis,
+  aes(
+    x = reorder(basis_of_record, n),
+    y = n
+  )
+) +
+  geom_col() +
+  coord_flip() +
+  theme_minimal() +
+  labs(
+    title = "Occurrence Records by Basis of Record",
+    x = "Basis of record",
+    y = "Number of occurrence records"
+  )
+```
+
+```{r}
+#| label: records-by-source (gbif)
+
+records_by_source <- roosevelt_elk_analysis_sf %>%
+  st_drop_geometry() %>%
+  count(
+    dataset_key,
+    sort = TRUE
+  )
+
+records_by_source
+
+
+# 8.3.1 Percentage of records by GBIF dataset
+
+records_by_source_percentage <- records_by_source %>%
+  mutate(
+    percentage = round(
+      n / sum(n) * 100,
+      2
+    )
+  )
+
+records_by_source_percentage
+```
+
+```{r}
+#| label: top-data-sources
+
+records_by_source %>%
+  slice_head(n = 15)
+
+# 8.4 Top GBIF datasets
+
+records_by_source %>%
+  slice_head(n = 15)
+```
+
+```{r}
+
+#| label: taxonomic-interpretation
+
+roosevelt_elk_analysis_sf %>%
+  st_drop_geometry() %>%
+  count(
+    taxonomic_interpretation,
+    sort = TRUE
+  )
+# 8.5 GBIF dataset keys
+
+roosevelt_elk_analysis_sf %>%
+  st_drop_geometry() %>%
+  count(
+    dataset_key,
+    sort = TRUE
+  )
+```
+
+## 9. Final descriptive summary
+
+```{r}
+#| label: final-summary-table
+
+final_summary <- roosevelt_elk_analysis_sf %>%
+  st_drop_geometry() %>%
+  summarise(
+    total_records = n(),
+    unique_records = n_distinct(gbif_id),
+    states_represented = n_distinct(
+      state_standardized
+    ),
+    earliest_year = min(
+      year,
+      na.rm = TRUE
+    ),
+    latest_year = max(
+      year,
+      na.rm = TRUE
+    ),
+    records_with_uncertainty = sum(
+      !is.na(coordinate_uncertainty_in_meters)
+    ),
+    records_without_uncertainty = sum(
+      is.na(coordinate_uncertainty_in_meters)
+    )
+  )
+
+final_summary %>% 
+  print(n = Inf, width = Inf)
+```

@@ -1,0 +1,182 @@
+---
+---
+title: "Roosevelt Elk GBIF Data Workflow"
+author: "Your Name"
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  echo: true
+  warning: true
+  message: false
+---
+
+\# Overview
+
+This document describes the initial import and exploratory assessment of Roosevelt elk occurrence data obtained from the Global Biodiversity Information Facility (GBIF).
+
+The purpose of this stage is to document the provenance and structure of the raw dataset before any cleaning, filtering, or statistical analysis is performed.
+
+```{r}
+#| label: setup
+#| message: false
+
+library(tidyverse)
+library(janitor)
+library(lubridate)
+```
+
+```{r}
+#| label: import-data
+
+roosevelt_elk_raw <- read_tsv("rooseveltelk_gbif.csv")
+```
+
+```{r}
+#| label: dimensions
+
+dim(roosevelt_elk_raw)
+
+nrow(roosevelt_elk_raw)
+ncol(roosevelt_elk_raw)
+```
+
+##The raw GBIF dataset contains 4,120 occurrence records and 50 variables.
+
+```{r}
+#| label: dataset-structure
+
+glimpse(roosevelt_elk_raw)
+
+```
+
+```{r}
+#| label: inspecting column names
+
+names(roosevelt_elk_raw)
+
+# or even better version
+tibble(
+  column = names(roosevelt_elk_raw),
+  class = sapply(roosevelt_elk_raw, class)
+)
+
+#both yield same results
+tibble(
+  column = names(roosevelt_elk_raw),
+  class = map_chr(roosevelt_elk_raw, ~ class(.x)[1])
+)
+```
+
+```{r}
+#| label: counting or descriptive
+
+roosevelt_elk_raw %>% 
+  count(kingdom, phylum, class, order, family)
+
+roosevelt_elk_raw %>% 
+  count(scientificName, sort = TRUE)
+
+
+roosevelt_elk_raw %>% 
+  count(basisOfRecord, sort = TRUE)
+
+roosevelt_elk_raw %>% 
+  count(occurrenceStatus, sort = TRUE)
+
+
+# temporal overview
+roosevelt_elk_raw %>% 
+  count(year, sort = TRUE)
+
+
+roosevelt_elk_raw %>% 
+  summarise(
+    earliest_year = min(year, na.rm = TRUE),
+    latest_year = max(year, na.rm = TRUE)
+  )
+
+
+# Geographipcal overview
+
+roosevelt_elk_raw %>% 
+  count(countryCode, sort = TRUE)
+
+
+roosevelt_elk_raw %>% 
+  count(stateProvince, sort = TRUE)
+
+
+
+```
+
+```{r}
+#| label: coordinate verification
+
+roosevelt_elk_raw %>% 
+  summarise(
+    records_with_latitude = sum(!is.na(decimalLatitude)),
+    records_with_longitude = sum(!is.na(decimalLongitude))
+  )
+
+
+#checking the availability across the whole dataset
+roosevelt_elk_raw %>% 
+  summarise(
+    total_records = n(),
+    records_with_coordinates = sum(
+      !is.na(decimalLatitude)&
+        !is.na(decimalLongitude)
+    ),
+    records_without_coordinates = sum(
+      is.na(decimalLatitude)&
+        is.na(decimalLongitude)
+    )
+  ) %>% 
+  as.data.frame()
+
+
+
+```
+
+```{r}
+#| label: missing 
+
+roosevelt_elk_raw %>% 
+  summarise(
+    across(
+      everything(),
+      ~sum(is.na(.x))
+    )
+  )
+
+missing_summary <- roosevelt_elk_raw %>%
+  summarise(
+    across(
+      everything(),
+      ~ sum(is.na(.x))
+    )
+  ) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "missing_n"
+  ) %>%
+  mutate(
+    missing_percent = 100 * missing_n / nrow(roosevelt_elk_raw)
+  ) %>%
+  arrange(desc(missing_percent))
+
+missing_summary
+```
+
+```{r}
+#| label: date verifcation
+
+roosevelt_elk_raw %>%
+  select(eventDate, day, month, year) %>% 
+  head(20)
+```
+
+The raw dataset contained 4,120 records and 50 variables. Most records were classified as human observations, while a smaller subset represented preserved specimens. Temporal coverage extended from historical records to 2026, with substantially more observations in recent years. Several taxonomic fields were entirely missing despite scientific-name information being available, warranting further taxonomic assessment during the cleaning stage.

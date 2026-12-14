@@ -1,0 +1,613 @@
+---
+title: "Roosevelt Elk GBIF Data Validation"
+author: "Your Name"
+format:
+  html:
+    toc: true
+    code-fold: true
+execute:
+  echo: true
+  warning: true
+  message: false
+editor_options: 
+  chunk_output_type: console
+---
+
+# Overview
+
+This document evaluates the quality and plausibility of the cleaned Roosevelt elk occurrence dataset prior to exploratory and ecological analyses.
+
+The validation process examines taxonomic information, occurrence status, geographic coordinates, coordinate uncertainty, duplicate records, temporal information, and other potential data-quality issues. Records are not removed automatically; potential problems are first identified, quantified, and documented before any filtering decisions are made.
+
+```{r}
+#|label: loading the packages
+
+library(tidyverse)
+library(lubridate)
+
+```
+
+```{r}
+#| label: loading the dataset
+
+
+roosevelt_elk_clean <-read_rds("roosevelt_elk_clean.rds")
+
+dim(roosevelt_elk_clean)
+
+glimpse(roosevelt_elk_clean)
+```
+
+#Section 1 -Taxonomic Validation
+
+```{r}
+
+roosevelt_elk_clean %>% 
+  count(genus, species, scientific_name)
+
+#earlier too, during the data cleaning I found that genus and speceies were NA, though scientific name was present
+
+roosevelt_elk_clean %>% 
+  count(
+    scientific_name, sort = TRUE
+  )
+```
+
+```{r}
+#| label: comparing the scientific names across others
+
+#first look at the names and the choose which are necessary
+
+roosevelt_elk_clean %>%
+  select(
+    kingdom,
+    phylum,
+    class,
+    order,
+    family,
+    genus,
+    species,
+    scientific_name,
+    verbatim_scientific_name
+  ) %>% 
+  distinct() %>% 
+  print(width = Inf)
+
+
+```
+
+There are two distinct species, referring to the same named subspecies **Roosevelt elk (`roosevelti`)**—but the taxonomic backbone or interpretation differs. Hence we will dissect it.
+
+```{r}
+#| label : Quantifying the groups
+
+# counting scientific nam eand verbatim scientific name
+roosevelt_elk_clean %>% 
+  count(
+    scientific_name,
+    verbatim_scientific_name, 
+    sort = TRUE
+  )
+
+#counting taxon rank and scientific namne
+roosevelt_elk_clean %>% 
+  count(
+    taxon_rank,
+    scientific_name,
+    sort = TRUE
+  )
+
+# 3. Inspect taxonomic identifiers
+roosevelt_elk_clean %>%
+  select(
+    taxon_key,
+    species_key,
+    taxon_rank,
+    scientific_name,
+    verbatim_scientific_name
+  ) %>%
+  distinct() %>%
+  print(width = Inf)
+
+
+# 4. Check whether names come from different datasets
+roosevelt_elk_clean %>%
+  count(
+    dataset_key,
+    scientific_name,
+    sort = TRUE
+  )
+
+
+roosevelt_elk_clean %>% 
+  count(
+    publishing_org_key, 
+    scientific_name,
+    sort = TRUE
+  )
+
+# no significane of this, cuz each gbif_id is unique
+roosevelt_elk_clean %>%
+  summarise(
+    total_records = n(),
+    unique_gbif_ids = n_distinct(gbif_id),
+    duplicate_gbif_ids = total_records - unique_gbif_ids
+  )
+```
+
+We need to check whether the 49 older taxonomic records are otherwise geographically and temporally consistent with Roosevelt elk.
+
+Let's compare the two groups.
+
+```{r}
+# comparing the geographic location
+
+roosevelt_elk_clean %>% 
+  group_by(scientific_name) %>% 
+  summarise(
+    records = n(),
+    min_latitude = min(decimal_latitude, na.rm = TRUE),
+    max_latitude = max(decimal_latitude, na.rm = TRUE),
+    min_longitude = min(decimal_longitude, na.rm = TRUE),
+    max_longitude = max(decimal_longitude, na.rm = TRUE)
+  )
+
+#comparing the states
+
+roosevelt_elk_clean %>% 
+  count(
+    scientific_name,
+    state_province,
+    sort = TRUE
+  ) %>% 
+  print(n= Inf)
+
+#comparing their temporal distribution
+
+roosevelt_elk_clean %>% 
+  group_by(scientific_name) %>% 
+  summarise(
+    records = n(),
+    earliest_year = min(year, na.rm= TRUE),
+    latest_year = max(year, na.rm = TRUE),
+    missing_years = sum(is.na(year))
+  ) %>% 
+  print(n=Inf)
+
+# inspecting the 49 odd results directly
+roosevelt_elk_clean %>%
+  filter(
+    scientific_name == "Cervus elaphus Linnaeus, 1758"
+  ) %>%
+  select(
+    gbif_id,
+    verbatim_scientific_name,
+    state_province,
+    decimal_latitude,
+    decimal_longitude,
+    year,
+    basis_of_record,
+    dataset_key
+  ) %>%
+  print(n = 20, width = Inf)
+```
+
+```{r}
+roosevelt_elk_clean %>% 
+  count(
+    scientific_name, occurrence_status, basis_of_record, sort = TRUE
+  )
+```
+
+One more check before standardizing
+
+```{r}
+roosevelt_elk_clean %>%
+  count(verbatim_scientific_name, sort = TRUE)
+
+roosevelt_elk_clean %>%
+  filter(
+    !str_detect(
+      str_to_lower(verbatim_scientific_name),
+      "roosevelti"
+    )
+  ) %>%
+  count(
+    verbatim_scientific_name,
+    sort = TRUE
+  ) 
+
+roosevelt_elk_clean %>%
+  summarise(
+    total_records = n(),
+    missing_verbatim_name = sum(
+      is.na(verbatim_scientific_name)
+    ),
+    roosevelti_records = sum(
+      str_detect(
+        str_to_lower(verbatim_scientific_name),
+        "roosevelti"
+      ),
+      na.rm = TRUE
+    )
+  )
+```
+
+```{r}
+#Create a project-level taxonomic flag: taxonomic_interpretation
+
+roosevelt_elk_clean <- roosevelt_elk_clean %>%
+  mutate(
+    taxonomic_interpretation = case_when(
+      scientific_name == "Cervus canadensis Erxleben, 1777" ~
+        "Cervus_canadensis",
+
+      scientific_name == "Cervus elaphus Linnaeus, 1758" ~
+        "Cervus_elaphus",
+
+      TRUE ~ "Other"
+    )
+  )
+
+
+roosevelt_elk_clean %>%
+  count(taxonomic_interpretation)
+
+```
+
+```{r}
+# creating a standard roosovelt elk field
+
+roosevelt_elk_clean <- roosevelt_elk_clean %>%
+  mutate(
+    focal_taxon = if_else(
+      str_detect(
+        str_to_lower(verbatim_scientific_name),
+        "roosevelti"
+      ),
+      TRUE,
+      FALSE
+    )
+  )
+
+roosevelt_elk_clean %>%
+  count(focal_taxon)
+
+#One small improvement, Because all records passed, you could also write;
+
+stopifnot(
+  all(
+    str_detect(
+      str_to_lower(roosevelt_elk_clean$verbatim_scientific_name),
+      "roosevelti"
+    )
+  )
+)
+```
+
+Taxonomic validation identified two species-level taxonomic interpretations within the occurrence dataset. Most records (n = 4,071) were classified as *Cervus canadensis*, whereas 49 historical records were classified as *Cervus elaphus*. All 4,120 records contained the epithet `roosevelti` in the verbatim scientific name, indicating consistent identification of the focal Roosevelt elk taxon within the downloaded dataset. The records classified as *Cervus elaphus* were predominantly historical preserved specimens, while nearly all *Cervus canadensis* records were human observations. Original taxonomic fields were retained without modification, and the differing taxonomic interpretations were documented for subsequent analysis.
+
+#Section -2: Occurrence Status
+
+```{r}
+#| label: checking the occurrence status
+
+roosevelt_elk_clean %>% 
+  count(
+    occurrence_status, sort= TRUE
+  )
+
+```
+
+There are no absence records in this dataset.
+
+#Section 3: Coordinate verification
+
+```{r}
+#| label: Verifying coordinates in the dataset.
+
+roosevelt_elk_clean %>% 
+  summarise(
+    total_records =n(),
+    
+    complete_coordinates = sum(
+      !is.na(decimal_latitude) &
+        !is.na(decimal_longitude)
+    ),
+    missing_coordinates = sum(
+      is.na(decimal_latitude)&
+        is.na(decimal_longitude)
+    )
+  )
+
+
+#percentage
+
+roosevelt_elk_clean %>% 
+  summarise(
+    total_records = n(),
+    
+    complete_coordinates = sum(
+      !is.na(decimal_longitude)&
+      !is.na(decimal_latitude)
+    ),
+    
+    complete_coordinate_percentage = 
+      (100 * complete_coordinates) / total_records
+  )
+```
+
+```{r}
+#| label : coordinates range
+# coordinate ranges from -90 to +90 & -180 to +180
+
+#checking if it has NA 
+roosevelt_elk_clean %>% 
+  summarise(
+    invalid_latitude = sum(
+      decimal_latitude < -90 |
+        decimal_latitude > 90,
+      na.rm = TRUE
+    ),
+    invalid_longitude = sum(
+      decimal_longitude < -180 |
+      decimal_longitude > 180,
+      na.rm = TRUE
+    )
+  )
+
+
+# inspecting the range 
+
+roosevelt_elk_clean %>% 
+  summarise(
+    min_latitude = min(
+      decimal_latitude, 
+      na.rm = TRUE
+    ),
+    
+    max_latitude = max(
+      decimal_latitude, 
+      na.rm = TRUE
+    ),
+    
+    min_longitude = min(
+      decimal_longitude, 
+      na.rm = TRUE
+    ),
+    
+    max_longitude = max(
+      decimal_longitude,
+      na.rm = TRUE
+    )
+  )
+
+
+#
+```
+
+#coordinate uncertainty
+
+```{r}
+
+roosevelt_elk_clean %>% 
+  summarise(
+    total_reconrds = n(),
+    
+    uncertainity_available = sum(
+      !is.na(coordinate_uncertainty_in_meters)
+    ),
+    
+    uncertainity_missing = sum(
+      is.na(coordinate_uncertainty_in_meters)
+    )
+  )
+
+
+roosevelt_elk_clean %>% 
+  summarise(
+    minimum_uncertainity = min(
+      coordinate_uncertainty_in_meters, 
+      na.rm = TRUE
+    ),
+    
+    median_uncertainity = median(
+      coordinate_uncertainty_in_meters, 
+      na.rm = TRUE
+    ),
+    
+    maximum_uncertainity = max(
+      coordinate_uncertainty_in_meters,
+      na.rm = TRUE
+    )
+    )
+  
+
+
+#counting those whose uncertainity is higher
+
+#roosevelt_elk_clean %>%   count(coordinate_uncertainty_in_meters < 5000, na.rm = TRUE)
+
+
+roosevelt_elk_clean %>%
+  summarise(
+    uncertainty_available = sum(
+      !is.na(coordinate_uncertainty_in_meters)
+    ),
+
+    uncertainty_under_5000m = sum(
+      coordinate_uncertainty_in_meters <= 5000,
+      na.rm = TRUE
+    ),
+
+    uncertainty_over_5000m = sum(
+      coordinate_uncertainty_in_meters > 5000,
+      na.rm = TRUE
+    ),
+
+    uncertainty_missing = sum(
+      is.na(coordinate_uncertainty_in_meters)
+    )
+  )
+```
+
+# duplicate assessment
+
+```{r}
+# finding duplicates
+
+#gbif ids
+roosevelt_elk_clean %>% 
+  count(gbif_id) %>% 
+  filter(n>1)
+
+
+roosevelt_elk_clean %>% 
+  summarise(
+    total_records = n(),
+    unique_gbif_ids = n_distinct(gbif_id)
+  )
+
+# occurrence ids
+
+roosevelt_elk_clean %>% 
+  summarise(
+    total_records = n(),
+    unique_occurrence_ids = n_distinct(occurrence_id)
+  )
+
+roosevelt_elk_clean %>% 
+  count(occurrence_id, sort = TRUE) %>% 
+  filter(n>1)
+
+
+# potential spatio-temporal duplicates
+
+roosevelt_elk_clean %>% 
+  count(
+    decimal_latitude,
+    decimal_longitude,
+    event_date, sort = TRUE
+  ) %>% 
+  filter(n>1)
+
+
+```
+
+#section 5: missing data assesment
+
+```{r}
+#| label: missing-data-summary
+
+missing_summary <- roosevelt_elk_clean %>% 
+  summarise(
+    across(
+      everything(),
+      ~ sum(is.na(.x))
+    )
+  ) %>% 
+  pivot_longer(
+    col = everything(),
+    names_to = "variable",
+    values_to = "missing_records"
+  ) %>% 
+  mutate(
+    missing_percentage = 100 * missing_records/nrow(roosevelt_elk_clean)
+  ) %>% 
+  arrange(desc(missing_records))
+
+missing_summary %>% 
+  print(n=Inf)
+
+
+roosevelt_elk_clean %>%
+  summarise(
+    missing_latitude = sum(is.na(decimal_latitude)),
+    missing_longitude = sum(is.na(decimal_longitude)),
+    missing_date = sum(is.na(event_date)),
+    missing_year = sum(is.na(year)),
+    missing_state = sum(is.na(state_province)),
+    missing_uncertainty =
+      sum(is.na(coordinate_uncertainty_in_meters))
+  )
+```
+
+# section 7- temporal validation
+
+```{r}
+#| label: temporal-consistency
+
+# one - by - one codes
+#year
+roosevelt_elk_clean %>% 
+  mutate(
+    extracted_year = year(event_date)
+  ) %>% 
+  summarise(
+    year_mismatched = sum(
+      extracted_year !=year,
+      na.rm = TRUE
+    )
+  )
+
+# month 
+roosevelt_elk_clean %>% 
+  mutate(
+    extracted_month = month(event_date)
+  ) %>% 
+  summarise(
+    month_mismatched = sum(
+      extracted_month != month,
+      na.rm = TRUE
+    )
+  )
+
+# days
+roosevelt_elk_clean %>% 
+  mutate(
+    extracted_day = day(event_date)
+  ) %>% 
+  summarise(
+    day_extracted = sum(
+      extracted_day != day,
+      na.rm = TRUE
+    )
+  )
+
+
+# combining 3 chunks into one
+
+roosevelt_elk_clean %>%
+  mutate(
+    extracted_year = year(event_date),
+    extracted_month = month(event_date),
+    extracted_day = day(event_date)
+  ) %>%
+  summarise(
+    year_mismatched = sum(
+      extracted_year != year,
+      na.rm = TRUE
+    ),
+
+    month_mismatched = sum(
+      extracted_month != month,
+      na.rm = TRUE
+    ),
+
+    day_mismatched = sum(
+      extracted_day != day,
+      na.rm = TRUE
+    )
+  )
+```
+
+```{r}
+#| label: saving the validated dataset
+
+# Save validated dataset
+
+saveRDS(
+  roosevelt_elk_clean,
+  "roosevelt_elk_validated.rds"
+)
+```

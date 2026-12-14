@@ -1,0 +1,26 @@
+# R temporary files
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+
+# Quarto temporary files
+.quarto/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+*~
+
+# QGIS temporary files
+*.qgd
+*.qgz~
+*.qgs~
+*.gpkg-wal
+*.gpkg-shm
