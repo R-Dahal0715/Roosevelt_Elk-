@@ -24,3 +24,5 @@ desktop.ini
 *.qgs~
 *.gpkg-wal
 *.gpkg-shm
+.Rproj.user
+.positai
