@@ -186,36 +186,9 @@ The project is being developed using an open and reproducible ecological data-sc
 | QGIS | Planned spatial visualization and GIS analysis |
 | Git and GitHub | Version control and project documentation |
 
-## 9. Repository Structure
 
-The repository is organized around sequential analytical stages.
 
-```text
-USA-Roosevelt-Elk/
-│
-├── 01_data_import.qmd
-├── 02_data_cleaning.qmd
-├── 03_data_validation.qmd
-├── 04_exploration.qmd
-├── 05_analysis.qmd
-├── 06_results.qmd
-│
-├── data/
-│   ├── raw/
-│   ├── processed/
-│   └── environmental/       # Planned
-│
-├── outputs/
-│   ├── figures/
-│   └── tables/
-│
-├── README.md
-└── .gitignore
-```
-
-*The directory structure above represents the intended organization; actual folders and files may evolve as the project develops.*
-
-## 10. Project Philosophy
+## 9. Project Philosophy
 
 This project is being developed as a progressive quantitative ecology research exercise, emphasizing reproducibility, methodological transparency, ecological reasoning, and appropriate statistical inference.
 
@@ -223,7 +196,7 @@ Rather than beginning with a complex predictive model, the workflow starts by un
 
 The longer-term objective is to integrate ecological knowledge, spatial analysis, environmental data, and statistical modelling to investigate species-environment relationships.
 
-## 11. Acknowledgements and Data Citation
+## 10. Acknowledgements and Data Citation
 
 Biodiversity occurrence data are sourced from the [Global Biodiversity Information Facility (GBIF)](GBIF.org (22 August 2026) GBIF Occurrence Download https://doi.org/10.15468/dl.ykkrmq).
 
