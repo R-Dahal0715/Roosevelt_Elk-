@@ -106,7 +106,7 @@ These findings describe the available occurrence records and their data characte
 
 The project will progress from descriptive occurrence-data analysis towards environmental modelling.
 
-### Phase I — Biodiversity data preparation
+### Phase I: Biodiversity data preparation
 
 **Status: Completed**
 
@@ -117,7 +117,7 @@ The project will progress from descriptive occurrence-data analysis towards envi
 - Coordinate uncertainty assessment.
 - Spatial data preparation.
 
-### Phase II — Environmental data integration
+### Phase II: Environmental data integration
 
 **Status: Planned**
 
@@ -128,7 +128,7 @@ The project will progress from descriptive occurrence-data analysis towards envi
 - Investigate human disturbance and accessibility.
 - Harmonize spatial resolutions, projections, and temporal coverage.
 
-### Phase III — Ecological analysis and modelling
+### Phase III: Ecological analysis and modelling
 
 **Status: Planned**
 
@@ -143,7 +143,7 @@ Potential analytical approaches include:
 
 The final modelling framework will be determined by the research questions, data characteristics, and suitability of the available occurrence and environmental datasets.
 
-### Phase IV — Ecological interpretation and conservation implications
+### Phase IV: Ecological interpretation and conservation implications
 
 **Status: Planned**
 
